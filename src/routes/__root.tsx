@@ -7,10 +7,14 @@ import {
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { Toaster } from "@/components/ui/sonner";
+import { bootstrapTokens, getAccessToken } from "@/lib/api-client";
+import { startRealtime } from "@/lib/api/socket";
+import { AUTH_CHANGE_EVENT } from "@/lib/auth";
 
 function NotFoundComponent() {
   return (
@@ -115,10 +119,35 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  // Rehydrate auth tokens from localStorage exactly once, before children
+  // render, so an authenticated session (and gated queries) survives a reload.
+  useState(() => {
+    bootstrapTokens();
+    return true;
+  });
+
+  // Start the realtime socket subscription whenever a token is present, and
+  // re-establish it on login/logout (the api-client broadcasts auth changes).
+  useEffect(() => {
+    let stop = getAccessToken() ? startRealtime(queryClient) : () => {};
+
+    const onAuthChange = () => {
+      stop();
+      stop = getAccessToken() ? startRealtime(queryClient) : () => {};
+    };
+
+    window.addEventListener(AUTH_CHANGE_EVENT, onAuthChange);
+    return () => {
+      window.removeEventListener(AUTH_CHANGE_EVENT, onAuthChange);
+      stop();
+    };
+  }, [queryClient]);
+
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
+      <Toaster position="top-center" richColors />
     </QueryClientProvider>
   );
 }
