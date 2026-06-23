@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Search, Sprout, Leaf, Truck } from "lucide-react";
+import { Search, Sprout, Leaf, Truck, Loader2 } from "lucide-react";
 import hero from "@/assets/hero-veggies.jpg";
 import { MobileShell, StatusBar } from "@/components/mobile-shell";
-import { vegetables } from "@/lib/mock-data";
+import { useVegetables } from "@/lib/api/vegetables";
+import { freshnessLabel } from "@/types";
 
 export const Route = createFileRoute("/")({
   component: Landing,
@@ -10,6 +11,9 @@ export const Route = createFileRoute("/")({
 });
 
 function Landing() {
+  const { data, isLoading } = useVegetables({ page: 1, pageSize: 4 });
+  const featured = data?.items ?? [];
+
   return (
     <MobileShell hideNav>
       <StatusBar />
@@ -31,25 +35,31 @@ function Landing() {
           </div>
         </div>
 
-        <div className="mt-4 flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 shadow-[var(--shadow-soft)]">
+        <Link to="/catalog" className="mt-4 flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 shadow-[var(--shadow-soft)]">
           <Search className="h-4 w-4 text-muted-foreground" />
-          <input placeholder="Search for tomato, spinach..." className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
-        </div>
+          <span className="flex-1 text-sm text-muted-foreground">Search for tomato, spinach...</span>
+        </Link>
 
         <h3 className="mt-6 mb-3 text-sm font-bold">Daily price feed</h3>
-        <div className="grid grid-cols-2 gap-3">
-          {vegetables.slice(0, 4).map((v) => (
-            <div key={v.id} className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-soft)]">
-              <div className="flex items-center justify-between">
-                <span className="text-2xl">{v.emoji}</span>
-                <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">{v.freshness}</span>
-              </div>
-              <div className="mt-2 text-sm font-bold">{v.name}</div>
-              <div className="text-xs text-muted-foreground">{v.stockKg}kg</div>
-              <div className="mt-1 text-[15px] font-extrabold text-primary">₹{v.pricePerKg}/kg</div>
-            </div>
-          ))}
-        </div>
+        {isLoading ? (
+          <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+        ) : featured.length === 0 ? (
+          <div className="py-10 text-center text-sm text-muted-foreground">No vegetables available yet.</div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            {featured.map((v) => (
+              <Link key={v.id} to="/catalog" className="rounded-2xl border border-border bg-card p-4 shadow-[var(--shadow-soft)]">
+                <div className="flex items-center justify-between">
+                  <span className="text-2xl">{v.emoji}</span>
+                  <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">{freshnessLabel(v.freshness)}</span>
+                </div>
+                <div className="mt-2 text-sm font-bold">{v.name}</div>
+                <div className="text-xs text-muted-foreground">{v.stockKg}kg</div>
+                <div className="mt-1 text-[15px] font-extrabold text-primary">₹{v.pricePerKg}/kg</div>
+              </Link>
+            ))}
+          </div>
+        )}
 
         <h3 className="mt-7 mb-3 text-sm font-bold">How it works</h3>
         <div className="grid grid-cols-3 gap-3 mb-8">

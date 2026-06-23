@@ -1,0 +1,225 @@
+// server/prisma/schema.prisma
+//
+// FreshVeg Connect Backend data model.
+// PostgreSQL via Prisma. Currency: Indian Rupee (Decimal(10,2)).
+// Quantities in kilograms (Decimal(10,2)).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+}
+
+enum Category {
+  LEAFY
+  ROOT
+  FRUITS
+  HERBS
+}
+
+enum Freshness {
+  PREMIUM
+  FRESH
+  DAILY
+}
+
+enum OrderType {
+  CART
+  TEXT
+  VOICE
+  PHOTO
+}
+
+enum OrderStatus {
+  SUBMITTED
+  VIEWED
+  VOICE_REVIEWED
+  PHOTO_REVIEWED
+  APPROVED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+}
+
+enum AttachmentType {
+  VOICE
+  PHOTO
+  IMAGE
+}
+
+model User {
+  id                  String         @id @default(cuid())
+  email               String         @unique
+  passwordHash        String
+  refreshTokenHash    String?
+  role                Role           @default(CUSTOMER)
+  fullName            String
+  address             String?
+  phone               String
+  altPhone            String?
+  resetTokenHash      String?
+  resetTokenExpiresAt DateTime?
+  orders              Order[]
+  attachments         Attachment[]
+  notifications       Notification[]
+  posSales            POSSale[]
+  auditLogs           AuditLog[]
+  cartItems           CartItem[]
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([email])
+}
+
+model Vegetable {
+  id                String      @id @default(cuid())
+  name              String
+  emoji             String      @default("🥬")
+  pricePerKg        Decimal     @db.Decimal(10, 2)
+  stockKg           Decimal     @default(0) @db.Decimal(10, 2)
+  category          Category
+  freshness         Freshness   @default(FRESH)
+  lowStockThreshold Decimal     @default(50) @db.Decimal(10, 2)
+  imageUrl          String?
+  imagePublicId     String?
+  orderItems        OrderItem[]
+  posItems          POSItem[]
+  cartItems         CartItem[]
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@index([name])
+}
+
+model Order {
+  id          String          @id @default(cuid())
+  customerId  String
+  customer    User            @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type        OrderType
+  status      OrderStatus     @default(SUBMITTED)
+  total       Decimal         @default(0) @db.Decimal(10, 2)
+  textContent String?
+  items       OrderItem[]
+  attachments Attachment[]
+  tracking    OrderTracking[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([status, customerId])
+  @@index([customerId])
+}
+
+model OrderItem {
+  id          String    @id @default(cuid())
+  orderId     String
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  vegetableId String
+  vegetable   Vegetable @relation(fields: [vegetableId], references: [id], onDelete: Restrict)
+  quantityKg  Decimal   @db.Decimal(10, 2)
+  unitPrice   Decimal   @db.Decimal(10, 2)
+
+  @@index([orderId])
+}
+
+model Attachment {
+  id            String         @id @default(cuid())
+  orderId       String?
+  order         Order?         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId        String?
+  user          User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type          AttachmentType
+  cloudinaryUrl String
+  publicId      String
+  mimeType      String
+  sizeBytes     Int
+  createdAt     DateTime       @default(now())
+
+  @@index([orderId])
+}
+
+model OrderTracking {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+
+  @@index([orderId, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
+
+model POSSale {
+  id         String    @id @default(cuid())
+  operatorId String
+  operator   User      @relation(fields: [operatorId], references: [id], onDelete: Restrict)
+  total      Decimal   @db.Decimal(10, 2)
+  invoiceNo  String    @unique
+  items      POSItem[]
+  createdAt  DateTime  @default(now())
+
+  @@index([operatorId])
+}
+
+model POSItem {
+  id          String    @id @default(cuid())
+  posSaleId   String
+  posSale     POSSale   @relation(fields: [posSaleId], references: [id], onDelete: Cascade)
+  vegetableId String
+  vegetable   Vegetable @relation(fields: [vegetableId], references: [id], onDelete: Restrict)
+  quantityKg  Decimal   @db.Decimal(10, 2)
+  unitPrice   Decimal   @db.Decimal(10, 2)
+
+  @@index([posSaleId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  actor     User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  action    String // CREATE | UPDATE | DELETE
+  entity    String // e.g. "Vegetable", "Order"
+  entityId  String
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([actorId])
+  @@index([entity, entityId])
+}
+
+// Persisted per-customer cart (Requirement 3.4). One row per (user, vegetable);
+// quantity is updated in place. Cascades from both User and Vegetable so a
+// deleted catalog item or user cleans up dangling cart rows.
+model CartItem {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vegetableId String
+  vegetable   Vegetable @relation(fields: [vegetableId], references: [id], onDelete: Cascade)
+  quantityKg  Decimal   @db.Decimal(10, 2)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@unique([userId, vegetableId])
+  @@index([userId])
+}
